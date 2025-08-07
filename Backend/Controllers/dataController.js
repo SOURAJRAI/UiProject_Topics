@@ -1,4 +1,6 @@
 const dataModal=require('../Models/dataSchema')
+const fs=require('fs')
+const exceljs=require('exceljs')
 
 const getData=async(req,res)=>{
         await dataModal
@@ -23,13 +25,21 @@ const getData=async(req,res)=>{
 
 const addData=async(req,res)=>{
         const data=req.body;
-
+        console.log("add Data request",req);
         const datas=new dataModal(data)
         
         await datas
                 .save()
-                .then((data)=>res.json({data,message:"data Savedsuccessfully"}))
-                .catch((err)=>res.json(err))
+                .then((data)=>{
+                    res.json({data,message:"data Savedsuccessfully"});
+                    console.log(res);
+            
+            })
+                .catch((err)=>{
+                    console.log(err);
+                    res.json(err);
+
+                })
 
 }
 
@@ -72,11 +82,122 @@ const deleteData=async(req,res)=>{
     });
 }
 
+const uploadFile=async(req,res)=>{
+    try{
+
+        const files=req.files.file;
+        // console.log("Files Data",files);
+        // console.log("Files Data",req.files);
+       
+        const validMimeTypes = [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", // .xlsx
+        "application/vnd.ms-excel", 
+      ];
+      if(!files){
+        return res.status(400).send({message:"No files Uploaded"})
+      }
+
+      if(!validMimeTypes.includes(files.type)){
+        fs.unlink(files.path,(err=>{
+            if (err) console.log(err);
+            
+            console.log(`deleted Successfully ${files.name}`)
+        }))
+        return res.status(400).json({message:`Invalid File format ${files.type} only Excel allowed`});
+
+      }
+      const workbook=new exceljs.Workbook();
+      await workbook.xlsx.readFile(files.path);
+
+      const TopicSheet=workbook.getWorksheet(1);
+      const frameWorkRef=workbook.getWorksheet(2);
+      const subtopicsWorksheet=workbook.getWorksheet(3);
+
+      const topicData=new Map();
+
+      TopicSheet.eachRow((row,rowIndex) => {
+        if(rowIndex===1) return;
+
+        const [title,code,frame,description]=row.values.slice(1);
+         topicData.set(code,{
+            code,
+            title,
+            description,
+            frame,
+            
+            frameworkReferences:[],
+            subtopics:[],
+         })
+        
+      });
+
+      frameWorkRef.eachRow((row,rowIndex)=>{
+        if(rowIndex===1) return;
+
+        const [topicCode,framework,code,description]=row.values.slice(1);
+
+        const topic=topicData.get(topicCode);
+        if(topic)
+        {
+            topic.frameworkReferences.push({framework,code,description});
+        }
+
+      })
+          
+      subtopicsWorksheet.eachRow((row,rowIndex)=>{
+        if(rowIndex===1) return;
+
+        const [topicCode,name,code,description]=row.values.slice(1);
+
+        const topic=topicData.get(topicCode);
+        if(topic)
+        {
+            topic.subtopics.push({name,code,description,industry: "Air Freight & Logistics",stakeholders:[]});
+        }
+
+      })
+
+        const topicsdata=Array.from(topicData.values())
+      console.log("topic data",topicData);
+      console.log("framework data",topicsdata[0].frameworkReferences);
+      console.log("Subtopic data",topicsdata[0].subtopics);
+
+        
+        const topicDataArray=Array.from(topicData.values())
+        console.log('topic data after ',topicDataArray);
+        
+        const data=await dataModal.find();
+        console.log(data);
+
+        if(data){
+            await dataModal.deleteMany();
+        }
+
+        await dataModal.insertMany(topicDataArray)
+
+   
+      fs.unlink(files.path,(err=>{
+          if(err) console.log(err);
+          
+          
+          console.log(`File Deleted Successfully ${files.name}`)
+        }))
+      
+
+
+
+
+       return  res.json({data:files});
+    }catch(err){
+        console.log(err);
+    }
+}
 
 
 module.exports={
     getData,
     addData,
     updateData,
-    deleteData
+    deleteData,
+    uploadFile
 }
